@@ -147,9 +147,11 @@ def main():
     path_exp = cfg.PATH_EXP
     set_id = cfg.SET_ID
     ism_member_id = cfg.ISM_MEMBER_ID
+    dst_path = cfg.DST_PATH          # passed through so --config governs output
     print(f"Config: {args.config}"
           f"  (SET_ID={set_id}, ISM_MEMBER_ID={ism_member_id})")
     print(f"Input:  {path_exp}")
+    print(f"Output: {dst_path}")
 
     runs = RUNS
     if args.exp is not None:
@@ -184,6 +186,7 @@ def main():
                    '--exp', exp, '--ESM_num', ESM_num or 'm01',
                    '--RCM_num', RCM_num,
                    '--path_exp', path_exp,
+                   '--dstPath', dst_path,
                    '--set_id', set_id,
                    '--ism_member_id', ism_member_id]
             if args.dryrun:
