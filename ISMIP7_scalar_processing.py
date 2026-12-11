@@ -258,30 +258,59 @@ nidstate.close()
 f_ground = np.asarray(f_ground_cell_all) * np.asarray(ice_mask_all)
 f_float  = (1.0 - f_ground) * np.asarray(ice_mask_all)
 
-# Area-integrated annual-mean fluxes, kg/s.
+# Area-integrated annual-mean fluxes, AREA-INTEGRATED and in kg/s
+# (the same unit as the scalars.nc fluxes and as the ISMIP7 tendency files).
+#
+# Unit handling, verified against the raw files:
+#   acab_applied_tavg    : stored per-cell value is m/yr of ice (scale_factor
+#                          31536000 already applied by netCDF4). Multiply by
+#                          ice density to get kg m-2 yr-1, then by area and
+#                          divide by the number of seconds per year -> kg/s.
+#   basal_mbal_flux_tavg : stored per-cell value is kg m-2 s-1 (no scale_factor).
+#                          Multiply by area only -> kg/s.
+#   calving_flux_tavg    : stored per-cell value is kg m-2 s-1 (no scale_factor).
+#                          Multiply by area only -> kg/s.
+year_seconds = scyr
+# kg m-2 y-1 -> kg s-1:  * rhoi / year_seconds * cell_area
+smb_factor = rhoi / year_seconds * cell_area
+# kg m-2 s-1 -> kg s-1:  * cell_area
+flux_factor = cell_area
+
 tsmbfc_tavg = np.array([
-    float(np.nansum(np.ma.filled(acab_applied_tavg[t], np.nan))) * rhoi / scyr * cell_area
+    float(np.nansum(np.ma.filled(acab_applied_tavg[t], np.nan))) * smb_factor
     for t in range(nt)])
 tbmbf_gr_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_ground[t], np.nan))) * cell_area
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_ground[t], np.nan))) * flux_factor
     for t in range(nt)])
 tbmbf_fl_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_float[t], np.nan))) * cell_area
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_float[t], np.nan))) * flux_factor
     for t in range(nt)])
 tcalfc_tavg = np.array([
-    float(np.nansum(np.ma.filled(calving_flux_tavg[t], np.nan))) * cell_area
+    float(np.nansum(np.ma.filled(calving_flux_tavg[t], np.nan))) * flux_factor
     for t in range(nt)])
 
 # Consistency check: gr + fl must reproduce the full basal flux (the total of
 # the same field, masked by ice_mask), to float32 precision.
 basal_total_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * np.asarray(ice_mask_all[t]), np.nan))) * cell_area
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * np.asarray(ice_mask_all[t]), np.nan))) * flux_factor
     for t in range(nt)])
 _grfl = tbmbf_gr_tavg + tbmbf_fl_tavg
 _rel = np.abs(_grfl - basal_total_tavg) / np.maximum(np.abs(basal_total_tavg), 1.0)
 print('basal gr+fl vs masked total: max rel diff %.3e' % float(np.nanmax(_rel)))
 if float(np.nanmax(_rel)) > 1e-4:
     sys.exit('Error: gr + fl does not reproduce the total basal flux (mask bug)')
+
+# Cross-check against the model's own scalar totals (scalars.nc, kg/s).
+# These are the independent model-side numbers; agreement to float32 precision
+# confirms both the unit conversion and the mask split.
+scalar_smb = np.asarray(tsmbfc, dtype=np.float64)
+scalar_bmb = np.asarray(tbmbfc, dtype=np.float64)
+scalar_cal = np.asarray(tcalfc, dtype=np.float64)
+for label, a, b in (('SMB', tsmbfc_tavg, scalar_smb),
+                    ('BMB total', _grfl, scalar_bmb),
+                    ('calving', tcalfc_tavg, scalar_cal)):
+    d = np.abs(a - b) / np.maximum(np.abs(b), 1.0)
+    print('%s vs scalars.nc: max rel diff %.3e' % (label, float(np.nanmax(d))))
 
 
 # ----------------------------------------------------------------------
