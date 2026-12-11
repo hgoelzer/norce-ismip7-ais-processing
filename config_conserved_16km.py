@@ -4,8 +4,9 @@ Configuration for the ISMIP7 NORCE AIS processing scripts.
 
 CONSERVED TREE, 16 km PPEcore (branch hgoelzer/fix-conservation).
 
-Writes to .../ISMIP7/data_processing_conserved, leaving the accepted submission
-under .../ISMIP7-NORCE/data_processing/AIS/... untouched for comparison.
+Writes to .../ISMIP7-NORCE/data_processing_conserved, leaving the accepted
+submission under .../ISMIP7-NORCE/data_processing/AIS/... untouched for
+comparison.
 """
 
 import os
@@ -18,7 +19,7 @@ PATH_EXP = '/nird/datapeak/NS11016K/users/heig/CISM/AIS/ais_16km_ismip7/AIS_16km
 # ----------------------------------------------------------------------
 # Base path for the ISMIP7 output data - the conserved (v2) tree
 # ----------------------------------------------------------------------
-DST_PATH = '/nird/datalake/NS11016K/users/heig/ISMIP7/data_processing_conserved'
+DST_PATH = '/nird/datalake/NS11016K/users/heig/ISMIP7-NORCE/data_processing_conserved'
 
 ISM_ID = 'CISM'
 
