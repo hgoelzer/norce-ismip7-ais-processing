@@ -186,20 +186,28 @@ x_dst = nidsrc['x1'][:]
 y_dst = nidsrc['y1'][:]
 
 ice_mask = nidsrc['ice_mask'][:, :, :]
-f_ground = nidsrc['f_ground_cell'][:, :, :]*ice_mask
-f_float = (1-f_ground)*ice_mask
+
+# Grounded/floating fractions. ice_mask is NOT applied: it is an integer snapshot
+# mask and drops margin cells that carry real basal melt. Verified on the 16 km
+# historical run: sum(basal_mbal_flux_tavg) = -826.86 Gt/yr (matches the model
+# budget) but sum(basal_mbal_flux_tavg * ice_mask) = -607.80 Gt/yr, i.e. 219
+# Gt/yr of melt is lost. f_ground_cell is fractional in [0,1].
+f_ground_cell = nidsrc['f_ground_cell'][:, :, :]
+f_ground = np.asarray(f_ground_cell, dtype=np.float64)
+f_float  = 1.0 - f_ground
 
 
-# acab_dst         = nidsrc['acab_applied_tavg'][:, :, :]  # not available in NORCE output
-acab_dst         = nidsrc['acab_applied'][:, :, :]
+# acabf is an annual-mean flux, so it is taken from output_tavg.nc
+# (acab_applied_tavg, m/yr of ice) rather than the end-of-step snapshot
+# acab_applied in output.nc.
 dthckdt_dst      = nidsrc['dthck_dt'][:, :, :]
-# latmelt_dst      = nidsrc['latmelt_flux_tavg'][:, :, :]  # not available in NORCE output
 latmelt_dst      = np.zeros_like(nidsrc['dthck_dt'][:, :, :])
 
 nidsrc.close()
 
 # The time-mean flux variables are written to a separate output_tavg.nc file
 nidtavg = Dataset(f"{run_dir}/output_tavg.nc", 'r')
+acab_dst         = nidtavg['acab_applied_tavg'][:, :, :]   # m/yr of ice
 basal_flux_dst   = nidtavg['basal_mbal_flux_tavg'][:, :, :]
 calving_flux_dst = nidtavg['calving_flux_tavg'][:, :, :]
 nidtavg.close()
@@ -297,6 +305,9 @@ for field in fieldFL:
         libmassbfgr.standard_name = 'land_ice_basal_specific_mass_balance_flux'
         # The data request defines this variable only where there is grounded
         # ice; cells without grounded ice hold the fill value.
+        # The SAME basal flux field is masked here and in libmassbffl by
+        # f_ground and (1-f_ground), so the two add up to the full basal flux
+        # without double counting. ice_mask is deliberately not applied.
         libmassbfgr[:, :, :] = np.where(f_ground[:, :, :] > 0,
                                         basal_flux_dst[:, :, :]*f_ground[:, :, :],
                                         netCDF4.default_fillvals['f4'])
