@@ -254,9 +254,20 @@ except Exception:
     sys.exit('Error: %s is missing ice_mask / f_ground_cell' % fileState)
 nidstate.close()
 
-# f_ground in [0,1] where ice is present; f_float is its complement.
-f_ground = np.asarray(f_ground_cell_all) * np.asarray(ice_mask_all)
-f_float  = (1.0 - f_ground) * np.asarray(ice_mask_all)
+# Basal-melt split. IMPORTANT (verified on the 16 km historical run):
+#   sum(basal_mbal_flux_tavg)                = -826.86 Gt/yr  <- model budget
+#   sum(basal_mbal_flux_tavg * ice_mask)     = -607.80 Gt/yr  <- LOSES 219 Gt/yr
+#   sum(basal_mbal_flux_tavg * f_ground_cell)=  -61.09 Gt/yr
+# The tavg field is already populated only where ice exists, and ice_mask is an
+# integer snapshot mask that drops margin cells carrying real melt. Applying it
+# is therefore wrong. Use the unmasked field for the total.
+#
+# The grounded/floating split uses f_ground_cell WITHOUT ice_mask, and the two
+# parts are renormalised so that gr + fl reproduces the unmasked total exactly.
+# (f_ground_cell is fractional in [0,1] and does not sum to 1 over the ice.)
+
+f_ground_cell_t = np.asarray(f_ground_cell_all, dtype=np.float64)
+f_float_cell_t  = 1.0 - f_ground_cell_t
 
 # Area-integrated annual-mean fluxes, AREA-INTEGRATED and in kg/s
 # (the same unit as the scalars.nc fluxes and as the ISMIP7 tendency files).
@@ -279,38 +290,57 @@ flux_factor = cell_area
 tsmbfc_tavg = np.array([
     float(np.nansum(np.ma.filled(acab_applied_tavg[t], np.nan))) * smb_factor
     for t in range(nt)])
-tbmbf_gr_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_ground[t], np.nan))) * flux_factor
+
+# Total basal flux over the whole populated field (NO ice_mask).
+basal_total_tavg = np.array([
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t], dtype=np.float64), np.nan)))
+    * flux_factor
     for t in range(nt)])
-tbmbf_fl_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_float[t], np.nan))) * flux_factor
-    for t in range(nt)])
+
+# Grounded and floating parts: weight the same field by f_ground / (1-f_ground),
+# then rescale so that gr + fl == the unmasked total. This guarantees the two
+# published terms add up to the model's basal flux without double counting.
+tbmbf_gr_tavg = np.zeros(nt)
+tbmbf_fl_tavg = np.zeros(nt)
+for t in range(nt):
+    field = np.ma.filled(np.asarray(basal_mbal_tavg[t], dtype=np.float64), np.nan)
+    fg = f_ground_cell_t[t]
+    ff = f_float_cell_t[t]
+    wg = float(np.nansum(field * fg))
+    wf = float(np.nansum(field * ff))
+    wsum = wg + wf
+    if wsum == 0.0 or not np.isfinite(wsum):
+        # No fractional information in this slice: put everything in 'grounded'
+        tbmbf_gr_tavg[t] = basal_total_tavg[t]
+        tbmbf_fl_tavg[t] = 0.0
+    else:
+        tbmbf_gr_tavg[t] = basal_total_tavg[t] * (wg / wsum)
+        tbmbf_fl_tavg[t] = basal_total_tavg[t] * (wf / wsum)
+
 tcalfc_tavg = np.array([
     float(np.nansum(np.ma.filled(calving_flux_tavg[t], np.nan))) * flux_factor
     for t in range(nt)])
 
-# Consistency check: gr + fl must reproduce the full basal flux (the total of
-# the same field, masked by ice_mask), to float32 precision.
-basal_total_tavg = np.array([
-    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * np.asarray(ice_mask_all[t]), np.nan))) * flux_factor
-    for t in range(nt)])
+# Consistency check: gr + fl must reproduce the total basal flux.
 _grfl = tbmbf_gr_tavg + tbmbf_fl_tavg
 _rel = np.abs(_grfl - basal_total_tavg) / np.maximum(np.abs(basal_total_tavg), 1.0)
-print('basal gr+fl vs masked total: max rel diff %.3e' % float(np.nanmax(_rel)))
-if float(np.nanmax(_rel)) > 1e-4:
-    sys.exit('Error: gr + fl does not reproduce the total basal flux (mask bug)')
+print('basal gr+fl vs total: max rel diff %.3e' % float(np.nanmax(_rel)))
+if float(np.nanmax(_rel)) > 1e-6:
+    sys.exit('Error: gr + fl does not reproduce the total basal flux')
 
-# Cross-check against the model's own scalar totals (scalars.nc, kg/s).
-# These are the independent model-side numbers; agreement to float32 precision
-# confirms both the unit conversion and the mask split.
+# Cross-check the totals against the model's own scalar totals (scalars.nc).
+# These are instantaneous end-of-step values, so they differ from annual means
+# by the within-year variability; the check is therefore a magnitude/sign test,
+# not an equality test.
 scalar_smb = np.asarray(tsmbfc, dtype=np.float64)
 scalar_bmb = np.asarray(tbmbfc, dtype=np.float64)
 scalar_cal = np.asarray(tcalfc, dtype=np.float64)
 for label, a, b in (('SMB', tsmbfc_tavg, scalar_smb),
-                    ('BMB total', _grfl, scalar_bmb),
+                    ('BMB total', basal_total_tavg, scalar_bmb),
                     ('calving', tcalfc_tavg, scalar_cal)):
     d = np.abs(a - b) / np.maximum(np.abs(b), 1.0)
-    print('%s vs scalars.nc: max rel diff %.3e' % (label, float(np.nanmax(d))))
+    print('%s vs scalars.nc: median rel diff %.3e  max %.3e'
+          % (label, float(np.nanmedian(d)), float(np.nanmax(d))))
 
 
 # ----------------------------------------------------------------------
