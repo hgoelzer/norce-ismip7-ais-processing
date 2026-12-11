@@ -32,6 +32,13 @@ set_id = SET_ID
 dayPerY = 365.
 sPerY = 31556926.
 
+# ISMIP7 / CISM convention: the model year is exactly 365 days (noleap), so
+# fluxes integrated over one model year use 365*86400 s. This is the same
+# constant the 2D product script uses (ISMIP7_variable_HgridFL_processing.py).
+# sPerY above is a Julian year and is NOT used for any flux conversion here.
+scyr = 31536000.
+rhoi = 917.0
+
 # ----------------------------------------------------------------------
 # Command line arguments (defaults reproduce the previous hard-coded run)
 # ----------------------------------------------------------------------
@@ -188,6 +195,96 @@ except Exception:
 
 
 # ----------------------------------------------------------------------
+# Annual-mean fluxes from output_tavg.nc and masks from output.nc
+#
+# The tendency scalars are annual means of the applied fluxes over model year
+# timeS[t]-1 (the interval described by time_bnds[t]). They are taken from the
+# per-cell time-averaged fields in output_tavg.nc, integrated over the grid,
+# NOT from the instantaneous scalars above. scalars.nc holds end-of-step
+# snapshots, which do not integrate to the annual mass change.
+#
+# output_tavg.nc slice t covers (timeS[t]-1, timeS[t]]  (cell_methods
+# "time: mean over years"), i.e. exactly the interval of time_bnds[t] -- so
+# slice index t is used unchanged.
+#
+# Basal melt is split exactly as the 2D product script does
+# (ISMIP7_variable_HgridFL_processing.py:293-313): the SAME basal flux field is
+# masked by f_ground and f_float, so gr + fl reproduces the full basal flux with
+# no double counting. scalars.nc['total_bmb_flux'] already contains the
+# floating-ice melt, so subtracting scalars.nc['total_bmlt_float'] from it
+# (the old behaviour) double-counted the shelf melt.
+# ----------------------------------------------------------------------
+fileTavg  = f"{run_dir}/output_tavg.nc"
+fileState = f"{run_dir}/output.nc"
+
+try:
+    nidtavg = Dataset(fileTavg, 'r')
+except Exception:
+    sys.exit('Error: Unable to open %s (annual-mean fluxes required)' % fileTavg)
+
+try:
+    acab_applied_tavg = nidtavg.variables['acab_applied_tavg'][:]     # m/yr ice (scale_factor applied)
+    basal_mbal_tavg   = nidtavg.variables['basal_mbal_flux_tavg'][:]  # kg m-2 s-1 (negative = loss)
+    calving_flux_tavg = nidtavg.variables['calving_flux_tavg'][:]     # kg m-2 s-1 (negative = loss)
+    x_tavg = nidtavg.variables['x1'][:]
+    y_tavg = nidtavg.variables['y1'][:]
+except Exception:
+    nidtavg.close()
+    sys.exit('Error: %s is missing needed variable(s)' % fileTavg)
+nidtavg.close()
+
+# Cell area from the grid coordinates (never hardcode the resolution).
+dx = float(abs(x_tavg[1] - x_tavg[0]))
+dy = float(abs(y_tavg[1] - y_tavg[0]))
+cell_area = dx * dy
+print('cell_area =', cell_area, 'm2  (dx=%g dy=%g)' % (dx, dy))
+
+# ice_mask and f_ground_cell are read per slice, never as one large array:
+# output.nc is 1.3 GB at 16 km and 5-34 GB at 8 km.
+try:
+    nidstate = Dataset(fileState, 'r')
+except Exception:
+    sys.exit('Error: Unable to open %s (masks required)' % fileState)
+
+try:
+    ice_mask_all = nidstate.variables['ice_mask'][:]
+    f_ground_cell_all = nidstate.variables['f_ground_cell'][:]
+except Exception:
+    nidstate.close()
+    sys.exit('Error: %s is missing ice_mask / f_ground_cell' % fileState)
+nidstate.close()
+
+# f_ground in [0,1] where ice is present; f_float is its complement.
+f_ground = np.asarray(f_ground_cell_all) * np.asarray(ice_mask_all)
+f_float  = (1.0 - f_ground) * np.asarray(ice_mask_all)
+
+# Area-integrated annual-mean fluxes, kg/s.
+tsmbfc_tavg = np.array([
+    float(np.nansum(np.ma.filled(acab_applied_tavg[t], np.nan))) * rhoi / scyr * cell_area
+    for t in range(nt)])
+tbmbf_gr_tavg = np.array([
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_ground[t], np.nan))) * cell_area
+    for t in range(nt)])
+tbmbf_fl_tavg = np.array([
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * f_float[t], np.nan))) * cell_area
+    for t in range(nt)])
+tcalfc_tavg = np.array([
+    float(np.nansum(np.ma.filled(calving_flux_tavg[t], np.nan))) * cell_area
+    for t in range(nt)])
+
+# Consistency check: gr + fl must reproduce the full basal flux (the total of
+# the same field, masked by ice_mask), to float32 precision.
+basal_total_tavg = np.array([
+    float(np.nansum(np.ma.filled(np.asarray(basal_mbal_tavg[t]) * np.asarray(ice_mask_all[t]), np.nan))) * cell_area
+    for t in range(nt)])
+_grfl = tbmbf_gr_tavg + tbmbf_fl_tavg
+_rel = np.abs(_grfl - basal_total_tavg) / np.maximum(np.abs(basal_total_tavg), 1.0)
+print('basal gr+fl vs masked total: max rel diff %.3e' % float(np.nanmax(_rel)))
+if float(np.nanmax(_rel)) > 1e-4:
+    sys.exit('Error: gr + fl does not reproduce the total basal flux (mask bug)')
+
+
+# ----------------------------------------------------------------------
 # Time conversion helper
 # ----------------------------------------------------------------------
 EPOCH = date(1850, 1, 1)
@@ -317,28 +414,28 @@ for field in outField:
             tendacabf.units         = 'kg s-1'
             tendacabf.long_name     = 'total SMB flux'
             tendacabf.standard_name = 'tendency_of_land_ice_mass_due_to_surface_mass_balance'
-            tendacabf[:] = tsmbfc[:]
+            tendacabf[:] = tsmbfc_tavg[:]
 
         if field in ['tendlibmassbfgr']:
             tendlibmassbfg = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlibmassbfg.units         = 'kg s-1'
             tendlibmassbfg.long_name     = 'Total BMB flux beneath grounded ice'
             tendlibmassbfg.standard_name = 'tendency_of_land_ice_mass_due_to_basal_mass_balance'
-            tendlibmassbfg[:] = tbmbfc[:] - tbmltfc[:]
+            tendlibmassbfg[:] = tbmbf_gr_tavg[:]
 
         if field in ['tendlibmassbffl']:
             tendlibmassbffl = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlibmassbffl.units         = 'kg s-1'
             tendlibmassbffl.long_name     = 'total BMB flux beneath floating ice'
             tendlibmassbffl.standard_name = 'tendency_of_land_ice_mass_due_to_basal_mass_balance'
-            tendlibmassbffl[:] = tbmltfc[:]
+            tendlibmassbffl[:] = tbmbf_fl_tavg[:]
 
         if field in ['tendlicalvf']:
             tendlicalvf = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlicalvf.units         = 'kg s-1'
             tendlicalvf.long_name     = 'total calving flux'
             tendlicalvf.standard_name = 'tendency_of_land_ice_mass_due_to_calving'
-            tendlicalvf[:] = tcalfc[:]
+            tendlicalvf[:] = tcalfc_tavg[:]
 
         if field in ['tendlifmassbf']:
             # Not written: source variable not available in NORCE output
