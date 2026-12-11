@@ -31,6 +31,7 @@ invoking the wrapper.
 """
 
 import argparse
+import importlib
 import os
 import subprocess
 import sys
@@ -38,7 +39,6 @@ from datetime import datetime
 
 # Top-level configuration (paths)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from config import PATH_EXP
 
 # ----------------------------------------------------------------------
 # Configuration
@@ -70,7 +70,7 @@ RUNS = [
     ('ocx',        None,  'r01'),
 ]
 
-path_exp = PATH_EXP
+path_exp = None   # set from the selected configuration module in main()
 
 
 def run_dir(exp, ESM_num, RCM_num):
@@ -111,7 +111,24 @@ def main():
                              '(e.g. ssp126, C004, C003 C004 ctrl). Default: all 11 runs')
     parser.add_argument('--dryrun', action='store_true',
                         help='Only print what would be run, without executing')
+    parser.add_argument('--config', default='config.py',
+                        help='Configuration module providing PATH_EXP, DST_PATH, '
+                             'SET_ID and ISM_MEMBER_ID (default: config.py)')
     args = parser.parse_args()
+
+    # Load the selected configuration module and pass everything through to the
+    # child scripts. Without --dstPath the children import config.py themselves
+    # and write to ITS DST_PATH, ignoring --config entirely.
+    cfg = importlib.import_module(args.config.removesuffix('.py'))
+    global path_exp
+    path_exp = cfg.PATH_EXP
+    dst_path = cfg.DST_PATH
+    set_id = cfg.SET_ID
+    ism_member_id = cfg.ISM_MEMBER_ID
+    print(f"Config: {args.config}"
+          f"  (SET_ID={set_id}, ISM_MEMBER_ID={ism_member_id})")
+    print(f"Input:  {path_exp}")
+    print(f"Output: {dst_path}")
 
     runs = RUNS
     if args.exp is not None:
@@ -143,13 +160,23 @@ def main():
         status = 'OK'
         for script in SCRIPTS:
             cmd = [sys.executable, os.path.join(SCRIPT_DIR, script),
-                   '--exp', exp, '--ESM_num', ESM_num or 'm01', '--RCM_num', RCM_num]
+                   '--exp', exp, '--ESM_num', ESM_num or 'm01', '--RCM_num', RCM_num,
+                   '--path_exp', path_exp,
+                   '--dstPath', dst_path,
+                   '--set_id', set_id,
+                   '--ism_member_id', ism_member_id]
             if args.dryrun:
                 print('    [dryrun]', ' '.join(cmd))
                 continue
 
             print(f"    running {script} ...")
             proc = subprocess.run(cmd)
+            # VelogridST reads the large output.nc/output_g0.nc and has been seen
+            # to die with SIGSEGV (-11) or an HDF error on NFS; a single retry
+            # succeeds. Retry once for that script only.
+            if proc.returncode != 0 and script == 'ISMIP7_variable_VelogridST_processing.py':
+                print(f"    {script} returned {proc.returncode}; retrying once")
+                proc = subprocess.run(cmd)
             if proc.returncode != 0:
                 print(f"    ERROR: {script} failed with return code {proc.returncode}")
                 status = f'FAILED ({script})'

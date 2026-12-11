@@ -16,6 +16,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import (PATH_EXP, DST_PATH, ISM_ID, CONTACT_NAME, CONTACT_EMAIL,
                     DOMAIN_ID, SOURCE_ID, SET_ID, ISM_MEMBER_ID)
 import netCDF4
+
+# ----------------------------------------------------------------------
+# Storage: write data variables with zlib compression, matching the GrIS
+# submission (verified on GrIS files: {'zlib': True, 'complevel': 4}).
+# Coordinate variables (time/x/y) stay uncompressed - they are negligible.
+# ----------------------------------------------------------------------
+COMPRESS = dict(zlib=True, complevel=4, shuffle=False)
+
+def create_data_var(ncid, name, dtype, dims, fill_value=None):
+    if fill_value is None:
+        return ncid.createVariable(name, dtype, dims, **COMPRESS)
+    return ncid.createVariable(name, dtype, dims, fill_value=fill_value, **COMPRESS)
+
 from pathlib import Path
 
 from datetime import date, datetime
@@ -411,28 +424,28 @@ for field in outField:
         time.standard_name = "time"
 
         if field in ['lim']:
-            lim = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            lim = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             lim.units         = 'kg'
             lim.long_name     = 'total ice mass'
             lim.standard_name = 'land_ice_mass'
             lim[:] = imassc[:]
 
         if field in ['limnsw']:
-            limnsw = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            limnsw = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             limnsw.units         = 'kg'
             limnsw.long_name     = 'mass above flotation'
             limnsw.standard_name = 'land_ice_mass_not_displacing_sea_water'
             limnsw[:] = imafc[:]
 
         if field in ['iareagr']:
-            iareagr = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            iareagr = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             iareagr.units         = 'm^2'
             iareagr.long_name     = 'grounded ice area'
             iareagr.standard_name = 'grounded_ice_sheet_area'
             iareagr[:] = iareagc[:]
 
         if field in ['iareafl']:
-            iareafl = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            iareafl = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             iareafl.units         = 'm^2'
             iareafl.long_name     = 'floating ice area'
             iareafl.standard_name = 'floating_ice_shelf_area'
@@ -469,28 +482,28 @@ for field in outField:
         time_bnds[:, 1] = timeST[:]
 
         if field in ['tendacabf']:
-            tendacabf = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendacabf = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendacabf.units         = 'kg s-1'
             tendacabf.long_name     = 'total SMB flux'
             tendacabf.standard_name = 'tendency_of_land_ice_mass_due_to_surface_mass_balance'
             tendacabf[:] = tsmbfc_tavg[:]
 
         if field in ['tendlibmassbfgr']:
-            tendlibmassbfg = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendlibmassbfg = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlibmassbfg.units         = 'kg s-1'
             tendlibmassbfg.long_name     = 'Total BMB flux beneath grounded ice'
             tendlibmassbfg.standard_name = 'tendency_of_land_ice_mass_due_to_basal_mass_balance'
             tendlibmassbfg[:] = tbmbf_gr_tavg[:]
 
         if field in ['tendlibmassbffl']:
-            tendlibmassbffl = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendlibmassbffl = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlibmassbffl.units         = 'kg s-1'
             tendlibmassbffl.long_name     = 'total BMB flux beneath floating ice'
             tendlibmassbffl.standard_name = 'tendency_of_land_ice_mass_due_to_basal_mass_balance'
             tendlibmassbffl[:] = tbmbf_fl_tavg[:]
 
         if field in ['tendlicalvf']:
-            tendlicalvf = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendlicalvf = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlicalvf.units         = 'kg s-1'
             tendlicalvf.long_name     = 'total calving flux'
             tendlicalvf.standard_name = 'tendency_of_land_ice_mass_due_to_calving'
@@ -498,7 +511,7 @@ for field in outField:
 
         if field in ['tendlifmassbf']:
             # Not written: source variable not available in NORCE output
-            tendlifmassbf = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendlifmassbf = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendlifmassbf.units         = 'kg s-1'
             tendlifmassbf.long_name     = 'total calving and ice front melting flux'
             tendlifmassbf.standard_name = 'tendency_of_land_ice_mass_due_to_calving_and_ice_front_melting'
@@ -506,7 +519,7 @@ for field in outField:
 
         if field in ['tendligroundf']:
             # Not written: source variable not available in NORCE output
-            tendligroundf = ncid.createVariable(field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
+            tendligroundf = create_data_var(ncid, field, 'f4', ('time'), fill_value=netCDF4.default_fillvals['f4'])
             tendligroundf.units         = 'kg s-1'
             tendligroundf.long_name     = 'total grounding line flux'
             tendligroundf.standard_name = 'tendency_of_grounded_ice_mass'

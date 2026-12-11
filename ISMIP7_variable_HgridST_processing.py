@@ -16,6 +16,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import (PATH_EXP, DST_PATH, ISM_ID, CONTACT_NAME, CONTACT_EMAIL,
                     DOMAIN_ID, SOURCE_ID, SET_ID, ISM_MEMBER_ID)
 import netCDF4
+
+# ----------------------------------------------------------------------
+# Storage: write data variables with zlib compression, matching the GrIS
+# submission (verified on GrIS files: {'zlib': True, 'complevel': 4}).
+# Coordinate variables (time/x/y) stay uncompressed - they are negligible.
+# ----------------------------------------------------------------------
+COMPRESS = dict(zlib=True, complevel=4, shuffle=False)
+
+def create_data_var(ncid, name, dtype, dims, fill_value=None):
+    if fill_value is None:
+        return ncid.createVariable(name, dtype, dims, **COMPRESS)
+    return ncid.createVariable(name, dtype, dims, fill_value=fill_value, **COMPRESS)
+
 from pathlib import Path
 
 from datetime import date, datetime
@@ -305,7 +318,7 @@ for field in fieldST:
 
 
     if field in ['lithk']:
-        lithk = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        lithk = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         lithk.units         = 'm'
         lithk.long_name     = 'ice thickness'
         lithk.standard_name = 'land_ice_thickness'
@@ -313,7 +326,7 @@ for field in fieldST:
         lithk[:, :, :] = thk_dst[:, :, :]
 
     if field in ['orog']:
-        orog = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        orog = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         orog.units         = 'm'
         orog.long_name     = 'surface elevation'
         orog.standard_name = 'surface_altitude'
@@ -322,7 +335,7 @@ for field in fieldST:
         orog[:, :, :] = orog_out[:, :, :]
 
     if field in ['base']:
-        base = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        base = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         base.units         = 'm'
         base.long_name     = 'base elevation'
         base.standard_name = 'base_altitude'
@@ -331,7 +344,7 @@ for field in fieldST:
         base[:, :, :] = base_out[:, :, :]
 
     if field in ['topg']:
-        topg = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        topg = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         topg.units         = 'm'
         topg.long_name     = 'bedrock elevation'
         topg.standard_name = 'bedrock_altitude'
@@ -340,7 +353,7 @@ for field in fieldST:
 
 
     if field in ['sftgif']:
-        sftgif = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        sftgif = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         sftgif.units         = '1'
         sftgif.long_name     = 'land ice area fraction'
         sftgif.standard_name = 'land_ice_area_fraction'
@@ -348,7 +361,7 @@ for field in fieldST:
         sftgif[:, :, :] = ice_mask[:, :, :]
 
     if field in ['sftgrf']:
-        sftgrf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        sftgrf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         sftgrf.units         = '1'
         sftgrf.long_name     = 'grounded ice sheet area fraction'
         sftgrf.standard_name = 'grounded_ice_sheet_area_fraction'
@@ -356,7 +369,7 @@ for field in fieldST:
         sftgrf[:, :, :] = f_ground[:, :, :]
 
     if field in ['sftflf']:
-        sftflf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        sftflf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         sftflf.units         = '1'
         sftflf.long_name     = 'floating ice sheet area fraction'
         sftflf.standard_name = 'floating_ice_shelf_area_fraction'

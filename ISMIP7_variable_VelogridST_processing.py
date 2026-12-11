@@ -16,6 +16,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import (PATH_EXP, DST_PATH, ISM_ID, CONTACT_NAME, CONTACT_EMAIL,
                     DOMAIN_ID, SOURCE_ID, SET_ID, ISM_MEMBER_ID)
 import netCDF4
+
+# ----------------------------------------------------------------------
+# Storage: write data variables with zlib compression, matching the GrIS
+# submission (verified on GrIS files: {'zlib': True, 'complevel': 4}).
+# Coordinate variables (time/x/y) stay uncompressed - they are negligible.
+# ----------------------------------------------------------------------
+COMPRESS = dict(zlib=True, complevel=4, shuffle=False)
+
+def create_data_var(ncid, name, dtype, dims, fill_value=None):
+    if fill_value is None:
+        return ncid.createVariable(name, dtype, dims, **COMPRESS)
+    return ncid.createVariable(name, dtype, dims, fill_value=fill_value, **COMPRESS)
+
 from pathlib import Path
 
 from datetime import date, datetime
@@ -333,7 +346,7 @@ for field in fieldVel:
             var_dst[t, j, :] = myInterpFunction_var(pts)
 
     if field in ['xvelmean']:
-        xvelmean = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        xvelmean = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         xvelmean.units         = 'm s-1'
         xvelmean.long_name     = 'mean velocity in x'
         xvelmean.standard_name = 'land_ice_vertical_mean_x_velocity'
@@ -345,7 +358,7 @@ for field in fieldVel:
         del var_dst
 
     if field in ['yvelmean']:
-        yvelmean = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        yvelmean = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         yvelmean.units         = 'm s-1'
         yvelmean.long_name     = 'mean velocity in y'
         yvelmean.standard_name = 'land_ice_vertical_mean_y_velocity'
@@ -357,7 +370,7 @@ for field in fieldVel:
         del var_dst
 
     if field in ['strbasemag']:
-        strbasemag = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        strbasemag = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         strbasemag.units         = 'Pa'
         strbasemag.long_name     = 'basal drag'
         strbasemag.standard_name = 'land_ice_basal_drag'

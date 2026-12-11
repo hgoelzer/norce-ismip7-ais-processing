@@ -16,6 +16,19 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import (PATH_EXP, DST_PATH, ISM_ID, CONTACT_NAME, CONTACT_EMAIL,
                     DOMAIN_ID, SOURCE_ID, SET_ID, ISM_MEMBER_ID)
 import netCDF4
+
+# ----------------------------------------------------------------------
+# Storage: write data variables with zlib compression, matching the GrIS
+# submission (verified on GrIS files: {'zlib': True, 'complevel': 4}).
+# Coordinate variables (time/x/y) stay uncompressed - they are negligible.
+# ----------------------------------------------------------------------
+COMPRESS = dict(zlib=True, complevel=4, shuffle=False)
+
+def create_data_var(ncid, name, dtype, dims, fill_value=None):
+    if fill_value is None:
+        return ncid.createVariable(name, dtype, dims, **COMPRESS)
+    return ncid.createVariable(name, dtype, dims, fill_value=fill_value, **COMPRESS)
+
 from pathlib import Path
 
 from datetime import date, datetime
@@ -292,14 +305,14 @@ for field in fieldFL:
 
 
     if field in ['acabf']:
-        acabf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        acabf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         acabf.units         = 'kg m-2 s-1'
         acabf.long_name     = 'surface mass balance flux'
         acabf.standard_name = 'land_ice_surface_specific_mass_balance_flux'
         acabf[:, :, :] = acab_dst[:, :, :]*rhoi/sPerY
 
     if field in ['libmassbfgr']:
-        libmassbfgr = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        libmassbfgr = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         libmassbfgr.units         = 'kg m-2 s-1'
         libmassbfgr.long_name     = 'basal mass balance flux beneath grounded ice'
         libmassbfgr.standard_name = 'land_ice_basal_specific_mass_balance_flux'
@@ -313,7 +326,7 @@ for field in fieldFL:
                                         netCDF4.default_fillvals['f4'])
 
     if field in ['libmassbffl']:
-        libmassbffl = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        libmassbffl = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         libmassbffl.units         = 'kg m-2 s-1'
         libmassbffl.long_name     = 'basal mass balance flux beneath floating ice'
         libmassbffl.standard_name = 'land_ice_basal_specific_mass_balance_flux'
@@ -324,7 +337,7 @@ for field in fieldFL:
                                         netCDF4.default_fillvals['f4'])
 
     if field in ['dlithkdt']:
-        dlithkdt = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        dlithkdt = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         dlithkdt.units         = 'm s-1'
         dlithkdt.long_name     = 'ice thickness imbalance'
         dlithkdt.standard_name = 'tendency_of_land_ice_thickness'
@@ -333,7 +346,7 @@ for field in fieldFL:
         dlithkdt[:, :, :] = np.ma.filled(dthckdt_dst[:, :, :]/sPerY, 0.0)
 
     if field in ['licalvf']:
-        licalvf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        licalvf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         licalvf.units         = 'kg m-2 s-1'
         licalvf.long_name     = 'calving flux'
         licalvf.standard_name = 'land_ice_specific_mass_flux_due_to_calving'
@@ -341,7 +354,7 @@ for field in fieldFL:
         licalvf[:, :, :] = np.where(calving_flux_dst[:, :, :] > 0, 0, calving_flux_dst[:, :, :])
 
     if field in ['lifmassbf']:
-        lifmassbf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        lifmassbf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         lifmassbf.units         = 'kg m-2 s-1'
         lifmassbf.long_name     = 'loss of ice mass resulting from ice front melting'
         lifmassbf.standard_name = 'land_ice_specific_mass_flux_due_to_ice_front_melting'
@@ -351,7 +364,7 @@ for field in fieldFL:
 
 
     if field in ['ligroundf']:
-        ligroundf = ncid.createVariable(field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
+        ligroundf = create_data_var(ncid, field, 'f4', ('time', 'y', 'x'), fill_value=netCDF4.default_fillvals['f4'])
         ligroundf.units         = 'kg m-2 s-1'
         ligroundf.long_name     = 'Flux of ice mass across the grounding line'
         ligroundf.standard_name = 'land_ice_specific_grounding_line_flux'

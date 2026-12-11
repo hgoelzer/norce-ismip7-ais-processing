@@ -195,6 +195,12 @@ def main():
 
             print(f"    running {script} ...")
             proc = subprocess.run(cmd)
+            # VelogridST reads the large output.nc/output_g0.nc and has been seen
+            # to die with SIGSEGV (-11) or an HDF error on NFS; a single retry
+            # succeeds. Retry once for that script only.
+            if proc.returncode != 0 and script == 'ISMIP7_variable_VelogridST_processing.py':
+                print(f"    {script} returned {proc.returncode}; retrying once")
+                proc = subprocess.run(cmd)
             if proc.returncode != 0:
                 print(f"    ERROR: {script} failed with return code "
                       f"{proc.returncode}")
